@@ -8,6 +8,7 @@ import com.storeprice.app.data.remote.ProductRemote
 import com.storeprice.app.data.remote.ProductRemoteException
 import com.storeprice.app.data.remote.RemoteProduct
 import com.storeprice.app.data.sync.SyncMetadataStore
+import com.storeprice.app.domain.csv.CatalogCsvRow
 import java.util.UUID
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -392,6 +393,55 @@ class SyncingProductRepositoryTest {
         override var lastSyncedAtMillis: Long? = null,
     ) : SyncMetadataStore
 
+    @Test
+    fun `import uploads rows and refreshes the room cache`() = runBlocking {
+        remote.products = listOf(remoteProduct(id = "server-1", name = "Старый"))
+        assertEquals(CatalogSyncResult.Success, repository.syncCatalog())
+
+        val rows = listOf(
+            CatalogCsvRow(name = "Новый", barcode = "00012", priceKzt = 550),
+        )
+        remote.createdByImport = listOf(
+            remoteProduct(
+                id = "imported-1",
+                name = "Новый",
+                priceKzt = 550,
+                barcode = "00012",
+                updatedAt = 2_000,
+            ),
+        )
+
+        assertEquals(ImportProductsResult.Success(1), repository.importProducts(rows))
+
+        assertEquals(1, remote.importCalls)
+        assertEquals(rows, remote.lastImportRows)
+        assertEquals(listOf("Новый", "Старый"), repository.observeProducts("").first().map { it.name })
+    }
+
+    @Test
+    fun `import is forbidden before any network call for non admin`() = runBlocking {
+        val readOnly = createRepository(canWrite = { false })
+        val result = readOnly.importProducts(
+            listOf(CatalogCsvRow(name = "Новый", barcode = null, priceKzt = 100)),
+        )
+
+        assertEquals(ImportProductsResult.Forbidden, result)
+        assertEquals(0, remote.importCalls)
+    }
+
+    @Test
+    fun `import maps duplicate network and server errors`() = runBlocking {
+        val rows = listOf(CatalogCsvRow(name = "Новый", barcode = "123", priceKzt = 100))
+        remote.importError = ProductRemoteException.DuplicateBarcode
+        assertEquals(ImportProductsResult.DuplicateBarcode, repository.importProducts(rows))
+
+        remote.importError = ProductRemoteException.NetworkUnavailable
+        assertEquals(ImportProductsResult.NetworkUnavailable, repository.importProducts(rows))
+
+        remote.importError = ProductRemoteException.ServerError
+        assertEquals(ImportProductsResult.ServerError, repository.importProducts(rows))
+    }
+
     private class FakeProductRemote : ProductRemote {
         var products: List<RemoteProduct> = emptyList()
         var fetchAllError: ProductRemoteException? = null
@@ -404,6 +454,12 @@ class SyncingProductRepositoryTest {
         var createError: ProductRemoteException? = null
         var updateError: ProductRemoteException? = null
         var softDeleteError: ProductRemoteException? = null
+        var importError: ProductRemoteException? = null
+        var importCalls = 0
+            private set
+        var lastImportRows: List<CatalogCsvRow>? = null
+            private set
+        var createdByImport: List<RemoteProduct> = emptyList()
         var createCalls = 0
             private set
         var deleteCalls = 0
@@ -490,6 +546,24 @@ class SyncingProductRepositoryTest {
             val deleted = softDeleteResult(id, expectedVersion)
             products = products.map { if (it.id == id) deleted else it }
             return deleted
+        }
+
+        override suspend fun importProducts(rows: List<CatalogCsvRow>): Int {
+            importCalls++
+            lastImportRows = rows
+            importError?.let { throw it }
+            val created = createdByImport.ifEmpty {
+                rows.mapIndexed { index, row ->
+                    remoteProduct(
+                        id = "imported-$index",
+                        name = row.name,
+                        priceKzt = row.priceKzt,
+                        barcode = row.barcode,
+                    )
+                }
+            }
+            products = products + created
+            return rows.size
         }
     }
 

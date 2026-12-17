@@ -103,6 +103,30 @@ class RemoteProductMappingTest {
     }
 
     @Test
+    fun `import admin-only message is mapped to forbidden regardless of status`() {
+        val error = RestException(
+            error = "Импортировать каталог может только администратор",
+            description = null,
+            statusCode = 400,
+            message = "bad request",
+        )
+
+        assertEquals(ProductRemoteException.Forbidden, error.toProductRemoteException())
+    }
+
+    @Test
+    fun `import duplicate message with barcode in the middle is a duplicate barcode`() {
+        val error = RestException(
+            error = "Строка 3: штрихкод \"00123\" уже используется активным товаром",
+            description = null,
+            statusCode = 409,
+            message = "conflict",
+        )
+
+        assertEquals(ProductRemoteException.DuplicateBarcode, error.toProductRemoteException())
+    }
+
+    @Test
     fun `unknown conflict is a server error`() {
         val error = RestException(
             error = "Неизвестная ошибка",

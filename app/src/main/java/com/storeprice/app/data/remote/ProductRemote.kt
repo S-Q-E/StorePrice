@@ -3,6 +3,7 @@ package com.storeprice.app.data.remote
 import android.util.Log
 import com.storeprice.app.core.SearchText
 import com.storeprice.app.data.local.ProductEntity
+import com.storeprice.app.domain.csv.CatalogCsvRow
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.exceptions.HttpRequestException
 import io.github.jan.supabase.exceptions.RestException
@@ -22,7 +23,10 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /** A product row as stored on the Supabase server. */
@@ -102,6 +106,9 @@ internal interface ProductRemote {
         id: String,
         expectedVersion: Long,
     ): RemoteProduct
+
+    /** Атомарно создаёт товары из CSV; возвращает количество созданных строк. */
+    suspend fun importProducts(rows: List<CatalogCsvRow>): Int
 }
 
 /**
@@ -238,6 +245,39 @@ internal class SupabaseProductRemote(
         decodeSingle(result).toDomain()
     }
 
+    override suspend fun importProducts(rows: List<CatalogCsvRow>): Int = execute {
+        val result = supabase.postgrest.rpc(
+            function = RPC_IMPORT_PRODUCTS,
+            parameters = buildJsonObject {
+                put(
+                    "p_rows",
+                    buildJsonArray {
+                        rows.forEach { row ->
+                            add(
+                                buildJsonObject {
+                                    put("name", row.name)
+                                    put("price_kzt", row.priceKzt)
+                                    put(
+                                        "barcode",
+                                        row.barcode?.let(::JsonPrimitive) ?: JsonNull,
+                                    )
+                                },
+                            )
+                        }
+                    },
+                )
+                deviceIdProvider()?.takeIf { it.isNotBlank() }?.let { put("p_device_id", it) }
+            },
+        )
+        val element = json.parseToJsonElement(result.data)
+        when (element) {
+            is JsonPrimitive -> element.int
+            is JsonArray -> element.firstOrNull()?.jsonPrimitive?.int
+                ?: error("Unexpected import response")
+            else -> error("Unexpected import response")
+        }
+    }
+
     private fun decodeList(result: PostgrestResult): List<SupabaseProductRow> =
         json.decodeFromString(result.data)
 
@@ -314,6 +354,7 @@ internal class SupabaseProductRemote(
         const val RPC_CREATE_PRODUCT = "create_product"
         const val RPC_UPDATE_PRODUCT = "update_product"
         const val RPC_SOFT_DELETE_PRODUCT = "soft_delete_product"
+        const val RPC_IMPORT_PRODUCTS = "import_products"
         const val PAGE_SIZE = 1_000L
     }
 }
@@ -331,7 +372,10 @@ internal fun RestException.toProductRemoteException(): ProductRemoteException {
         statusCode == 401 -> ProductRemoteException.Unauthorized
         statusCode == 403 -> ProductRemoteException.Forbidden
 
+        text.contains("только администратор") -> ProductRemoteException.Forbidden
+
         text.contains("штрихкод уже используется") ||
+            text.contains("уже используется активным товаром") ||
             text.contains("duplicate key value") ||
             text.contains("дублирующее значение") ||
             text.contains("already exists") ||

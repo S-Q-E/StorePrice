@@ -3,6 +3,7 @@ package com.storeprice.app.data.repository
 import com.storeprice.app.core.SearchText
 import com.storeprice.app.data.local.ProductDao
 import com.storeprice.app.data.local.ProductEntity
+import com.storeprice.app.domain.csv.CatalogCsvRow
 import com.storeprice.app.domain.model.Product
 import com.storeprice.app.domain.validation.ProductValidator
 import java.text.Collator
@@ -30,6 +31,16 @@ sealed interface CatalogSyncResult {
     data object Unauthorized : CatalogSyncResult
     data object NetworkUnavailable : CatalogSyncResult
     data object ServerError : CatalogSyncResult
+}
+
+/** Результат атомарного импорта проверенных строк CSV на сервер. */
+sealed interface ImportProductsResult {
+    data class Success(val imported: Int) : ImportProductsResult
+    data object DuplicateBarcode : ImportProductsResult
+    data object Forbidden : ImportProductsResult
+    data object NotConfigured : ImportProductsResult
+    data object NetworkUnavailable : ImportProductsResult
+    data object ServerError : ImportProductsResult
 }
 
 /**
@@ -65,6 +76,13 @@ interface ProductRepository {
         barcode: String?,
     ): SaveProductResult
     suspend fun delete(id: String): Boolean
+
+    /**
+     * Атомарно создаёт товары из CSV на сервере. Доступно только активному
+     * администратору онлайн; сервер повторно проверяет все строки и права.
+     */
+    suspend fun importProducts(rows: List<CatalogCsvRow>): ImportProductsResult =
+        ImportProductsResult.NotConfigured
 
     /**
      * Refreshes the local Room cache from the shared catalog.

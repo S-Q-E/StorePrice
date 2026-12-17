@@ -20,8 +20,11 @@ captures/
 !.env.example
 secrets.properties
 google-services.json
+*firebase-adminsdk*.json
+*service-account*.json
 supabase_admin.env
 supabase_admin*.env
+supabase/.temp/
 
 # OS and editor noise
 .DS_Store

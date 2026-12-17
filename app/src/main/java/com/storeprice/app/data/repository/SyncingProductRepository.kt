@@ -8,6 +8,7 @@ import com.storeprice.app.data.remote.ProductRemote
 import com.storeprice.app.data.remote.ProductRemoteException
 import com.storeprice.app.data.remote.RemoteProduct
 import com.storeprice.app.data.sync.SyncMetadataStore
+import com.storeprice.app.domain.csv.CatalogCsvRow
 import com.storeprice.app.domain.model.Product
 import com.storeprice.app.domain.validation.ProductValidationResult
 import com.storeprice.app.domain.validation.ProductValidator
@@ -155,6 +156,41 @@ internal class SyncingProductRepository(
             Log.e(TAG, "Failed to cache the deleted product", error)
             false
         }
+    }
+
+    override suspend fun importProducts(rows: List<CatalogCsvRow>): ImportProductsResult {
+        if (rows.isEmpty()) return ImportProductsResult.ServerError
+        val result = writeMutex.withLock {
+            if (!canWrite()) return@withLock ImportProductsResult.Forbidden
+            val remote = remote ?: return@withLock ImportProductsResult.NotConfigured
+            try {
+                ImportProductsResult.Success(remote.importProducts(rows))
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: ProductRemoteException) {
+                error.toImportResult()
+            } catch (error: Exception) {
+                Log.e(TAG, "Catalog import failed", error)
+                ImportProductsResult.ServerError
+            }
+        }
+        if (result is ImportProductsResult.Success) {
+            // Новые строки должны появиться в Room сразу; sync идемпотентен и
+            // выполняется уже без удержания writeMutex.
+            syncCatalog()
+        }
+        return result
+    }
+
+    private fun ProductRemoteException.toImportResult(): ImportProductsResult = when (this) {
+        ProductRemoteException.DuplicateBarcode -> ImportProductsResult.DuplicateBarcode
+        ProductRemoteException.Forbidden -> ImportProductsResult.Forbidden
+        ProductRemoteException.NetworkUnavailable -> ImportProductsResult.NetworkUnavailable
+        ProductRemoteException.Unauthorized -> ImportProductsResult.Forbidden
+        ProductRemoteException.VersionConflict,
+        ProductRemoteException.NotFound,
+        ProductRemoteException.ServerError,
+        -> ImportProductsResult.ServerError
     }
 
     override suspend fun syncCatalog(): CatalogSyncResult = writeMutex.withLock {

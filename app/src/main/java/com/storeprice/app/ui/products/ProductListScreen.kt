@@ -82,6 +82,8 @@ fun ProductListScreen(
     onScanBarcode: () -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenEmployees: () -> Unit = {},
+    onOpenCatalogTransfer: () -> Unit = {},
     isOffline: Boolean = false,
     canEdit: Boolean = true,
     viewModel: ProductListViewModel = viewModel(
@@ -151,6 +153,27 @@ fun ProductListScreen(
                                 enabled = false,
                             )
                             HorizontalDivider()
+                            if (employee.role == EmployeeRole.ADMIN) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(stringResource(R.string.admin_menu_employees))
+                                    },
+                                    onClick = {
+                                        accountMenuExpanded = false
+                                        onOpenEmployees()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(stringResource(R.string.admin_menu_catalog_transfer))
+                                    },
+                                    onClick = {
+                                        accountMenuExpanded = false
+                                        onOpenCatalogTransfer()
+                                    },
+                                )
+                                HorizontalDivider()
+                            }
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.auth_sign_out)) },
                                 leadingIcon = {

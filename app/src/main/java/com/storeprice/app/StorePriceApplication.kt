@@ -6,6 +6,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.storeprice.app.data.admin.HttpEmployeeAdminRemote
 import com.storeprice.app.data.auth.AuthRepository
 import com.storeprice.app.data.auth.CachedProfileStore
 import com.storeprice.app.data.auth.MissingConfigAuthRepository
@@ -21,9 +22,12 @@ import com.storeprice.app.data.remote.DeviceTokenRemote
 import com.storeprice.app.data.remote.ProductRealtimeSource
 import com.storeprice.app.data.remote.SupabaseDeviceTokenRemote
 import com.storeprice.app.data.remote.SupabaseProductRemote
+import com.storeprice.app.data.repository.EmployeeRepository
 import com.storeprice.app.data.repository.ProductRepository
 import com.storeprice.app.data.repository.RoomProductRepository
+import com.storeprice.app.data.repository.SupabaseEmployeeRepository
 import com.storeprice.app.data.repository.SyncingProductRepository
+import com.storeprice.app.data.repository.UnavailableEmployeeRepository
 import com.storeprice.app.data.sync.NetworkMonitor
 import com.storeprice.app.data.sync.SharedPreferencesSyncMetadataStore
 import com.storeprice.app.domain.auth.AuthState
@@ -32,6 +36,7 @@ import com.storeprice.app.notifications.PriceNotifier
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.auth.MemoryCodeVerifierCache
+import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.postgrest.Postgrest
 import io.github.jan.supabase.realtime.Realtime
@@ -89,6 +94,8 @@ class AppContainer(private val application: Application) {
 
     val productRepository: ProductRepository = createProductRepository()
 
+    val employeeRepository: EmployeeRepository = createEmployeeRepository()
+
     private val deviceTokenRegistrar: DeviceTokenRegistrar? by lazy {
         val remote = deviceTokenRemote ?: return@lazy null
         DeviceTokenRegistrar(
@@ -130,6 +137,20 @@ class AppContainer(private val application: Application) {
                     authState.employee.role == EmployeeRole.ADMIN &&
                     !authState.isOffline
             },
+        )
+    }
+
+    private fun createEmployeeRepository(): EmployeeRepository {
+        val client = supabase ?: return UnavailableEmployeeRepository
+        val adminRemote = HttpEmployeeAdminRemote(
+            supabaseUrl = BuildConfig.SUPABASE_URL,
+            publishableKey = BuildConfig.SUPABASE_ANON_KEY,
+            accessTokenProvider = { client.auth.currentSessionOrNull()?.accessToken },
+        )
+        return SupabaseEmployeeRepository(
+            supabase = client,
+            adminRemote = adminRemote,
+            deviceIdProvider = { deviceId },
         )
     }
 

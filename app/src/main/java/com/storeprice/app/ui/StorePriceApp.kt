@@ -22,6 +22,8 @@ import com.storeprice.app.R
 import com.storeprice.app.domain.auth.AuthState
 import com.storeprice.app.domain.model.EmployeeProfile
 import com.storeprice.app.domain.model.EmployeeRole
+import com.storeprice.app.ui.admin.CatalogTransferScreen
+import com.storeprice.app.ui.admin.EmployeeManagementScreen
 import com.storeprice.app.ui.auth.AuthLoadingScreen
 import com.storeprice.app.ui.auth.AuthViewModel
 import com.storeprice.app.ui.auth.LoginScreen
@@ -37,6 +39,8 @@ private object Routes {
     const val NEW_PRODUCT = "product/new?barcode={barcode}"
     const val EDIT_PRODUCT = "product/{productId}/edit"
     const val PRODUCT_DETAIL = "product/{productId}"
+    const val EMPLOYEES = "admin/employees"
+    const val CATALOG_TRANSFER = "admin/catalog-transfer"
 
     fun newProduct(barcode: String? = null): String =
         if (barcode.isNullOrBlank()) {
@@ -143,7 +147,40 @@ private fun CatalogApp(
                 },
                 onScanBarcode = { navController.navigate(Routes.SCANNER) },
                 onSignOut = onSignOut,
+                onOpenEmployees = { navController.navigate(Routes.EMPLOYEES) },
+                onOpenCatalogTransfer = { navController.navigate(Routes.CATALOG_TRANSFER) },
             )
+        }
+
+        composable(Routes.EMPLOYEES) {
+            if (employee.role == EmployeeRole.ADMIN) {
+                EmployeeManagementScreen(
+                    currentEmployee = employee,
+                    isOnline = !isOffline,
+                    onBack = { navController.popBackStack() },
+                )
+            } else {
+                LaunchedEffect(Unit) {
+                    if (!navController.popBackStack()) {
+                        navController.navigate(Routes.PRODUCTS)
+                    }
+                }
+            }
+        }
+
+        composable(Routes.CATALOG_TRANSFER) {
+            if (employee.role == EmployeeRole.ADMIN) {
+                CatalogTransferScreen(
+                    isOnline = !isOffline,
+                    onBack = { navController.popBackStack() },
+                )
+            } else {
+                LaunchedEffect(Unit) {
+                    if (!navController.popBackStack()) {
+                        navController.navigate(Routes.PRODUCTS)
+                    }
+                }
+            }
         }
 
         composable(Routes.SCANNER) {
